@@ -57,11 +57,29 @@ By the end of this module, you will be able to:
 - **Practice:** Build MEV-resistant protocols
 - **Files:** `mev-protection/`, protection mechanisms
 
+## Hands-on Hack Lab (start here)
+
+The [`hacks/`](./hacks/) folder is a runnable Foundry project with **17 attack lessons** adapted from
+[Solidity by Example](https://solidity-by-example.org/). Each lesson has a vulnerable contract, a working exploit,
+a fixed version and tests that prove both.
+
+```bash
+cd 09-security-auditing/hacks
+forge install foundry-rs/forge-std --no-git
+forge test
+```
+
+Lessons: re-entrancy, arithmetic overflow, forced Ether (`selfdestruct`), accessing private data, unsafe delegatecall,
+insecure randomness, denial of service, `tx.origin` phishing, hidden malicious code, honeypots, front running,
+block timestamp manipulation, signature replay, contract size check bypass, ERC-4626 vault inflation,
+phantom permit (WETH) and the 63/64 gas rule. See [hacks/README.md](./hacks/README.md).
+
 ##  Module Files
 
 ```
 09-security-auditing/
 ├── README.md                    # This file
+├── hacks/                       # Runnable hack lab: 17 exploits + fixes + Foundry tests
 ├── vulnerabilities/
 │   ├── README.md               # Vulnerability guide
 │   ├── ReentrancyExamples.sol  # Reentrancy attacks & fixes

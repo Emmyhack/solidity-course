@@ -107,6 +107,7 @@ By the end of this course, you will **master every aspect of Solidity** and be a
 
 - **Topics Covered:** Vulnerability analysis, audit tools, formal verification, MEV protection
 - **Real Projects:** **Secure Multi-Sig Wallet** + **Audit vulnerable DeFi protocols**
+- **Hack Lab:** [17 runnable exploits with fixes](./09-security-auditing/hacks/) (adapted from Solidity by Example)
 - **Skills Gained:** Security expertise, audit methodologies, exploit prevention
 
 #### **Module 10**: [Governance & DAOs](./10-governance-daos/) **(15-18 hours)**
@@ -132,6 +133,24 @@ By the end of this course, you will **master every aspect of Solidity** and be a
 - **Final Project:** **Full DeFi Platform** combining DEX, lending, NFTs, and governance
 - **Skills Integration:** Everything learned across all modules
 - **Portfolio Piece:** Production-ready application for job interviews
+
+## Companion Resource: Solidity by Example
+
+The course is cross-referenced with [Solidity by Example](https://solidity-by-example.org/), a free collection of short,
+focused Solidity examples. Two hands-on labs are adapted from it and updated to Solidity 0.8.28 with Foundry tests:
+
+- **[Module 9 Hack Lab](./09-security-auditing/hacks/)**: 17 real attack patterns (re-entrancy, delegatecall, signature
+  replay, vault inflation, phantom permit and more). Each has a vulnerable contract, a working exploit and a tested fix.
+- **[Advanced Solidity Examples](./advanced-solidity/examples/)**: transient storage, delegatecall, ABI encoding, inline
+  assembly, CREATE2, minimal proxies, upgradeable proxies, multicall, signatures, Merkle airdrops and gasless permits.
+
+The **[Solidity by Example Course Map](./SOLIDITY_BY_EXAMPLE_MAP.md)** lists every SBE topic and the module that covers it.
+
+```bash
+# Run both labs (requires Foundry)
+cd 09-security-auditing/hacks && forge install foundry-rs/forge-std --no-git && forge test
+cd ../../advanced-solidity/examples && forge install foundry-rs/forge-std --no-git && forge test
+```
 
 ## Prerequisites - Start from Zero!
 
@@ -681,6 +700,12 @@ This course is **completely open source** under the MIT License. This means:
 - **Modify and adapt** - Customize the course for your learning style
 - **Share freely** - Help others learn by sharing this resource
 - **Commercial use** - Use course materials for training programs or bootcamps
+
+### **Acknowledgements**
+
+Code in [`09-security-auditing/hacks/`](./09-security-auditing/hacks/) and [`advanced-solidity/examples/`](./advanced-solidity/examples/)
+is adapted from [Solidity by Example](https://github.com/solidity-by-example/solidity-by-example.github.io)
+(MIT License, Copyright (c) 2018 Tasuku Nakamura). Each adapted file links to its original page.
 
 ### **Community Contribution Opportunities**
 

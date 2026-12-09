@@ -57,11 +57,31 @@ By the end of this module, you will be able to:
 - **Practice:** Optimize real contracts
 - **Files:** `debugging/`, analysis tools
 
+## Runnable Examples (start here)
+
+The [`examples/`](./examples/) folder is a Foundry project with tested, commented implementations of this
+module's core topics, adapted from [Solidity by Example](https://solidity-by-example.org/):
+
+- **Low-level:** transient storage (EIP-1153), delegatecall, function selectors and ABI encoding/decoding,
+  inline assembly, user defined value types, bitwise operations and bitmaps, gas golf
+- **Patterns:** CREATE2, EIP-1167 minimal proxies, writing to any storage slot, EIP-1967 upgradeable proxy,
+  multicall and multi-delegatecall
+- **Cryptography:** signature verification, Merkle airdrops, gasless transfers with EIP-712 and EIP-2612 permit
+
+```bash
+cd advanced-solidity/examples
+forge install foundry-rs/forge-std --no-git
+forge test -vv
+```
+
+See [examples/README.md](./examples/README.md) for the full index and exercises.
+
 ## Module Files
 
 ```
 advanced-solidity/
 ├── README.md                    # This file
+├── examples/                    # Runnable Foundry examples with tests (start here)
 ├── assembly/
 │   ├── README.md               # Assembly programming guide
 │   ├── BasicAssembly.sol       # Assembly syntax and basics
