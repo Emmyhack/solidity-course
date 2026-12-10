@@ -1,20 +1,3 @@
-# Gaming NFT Ecosystem
-
-A comprehensive gaming NFT system featuring character progression, item crafting, virtual land ownership, and play-to-earn mechanics.
-
-## Features
-
-- **Character NFTs**: RPG-style characters with stats and progression
-- **Equipment System**: Weapons, armor, and accessories
-- **Virtual Land**: Ownable and tradeable land parcels
-- **Crafting System**: Combine items to create new equipment
-- **Guild Mechanics**: Team-based ownership and shared benefits
-- **Tournament System**: Competitive gameplay with NFT rewards
-- **Breeding System**: Create new characters from existing ones
-
-## Contract Architecture
-
-```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;
 
@@ -23,7 +6,9 @@ import "@openzeppelin/contracts/token/ERC1155/ERC1155.sol";
 import "@openzeppelin/contracts/access/AccessControl.sol";
 import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/utils/Counters.sol";
-import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
+// Chainlink VRF v2.5 (VRF v1's VRFConsumerBase is retired)
+import {VRFConsumerBaseV2Plus} from "@chainlink/contracts/src/v0.8/vrf/dev/VRFConsumerBaseV2Plus.sol";
+import {VRFV2PlusClient} from "@chainlink/contracts/src/v0.8/vrf/dev/libraries/VRFV2PlusClient.sol";
 
 /**
  * @title GameCharacter
@@ -37,7 +22,7 @@ import "@chainlink/contracts/src/v0.8/VRFConsumerBase.sol";
  * - Breeding system for creating new characters
  * - Soul-bound aspects for competitive integrity
  */
-contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBase {
+contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBaseV2Plus {
     using Counters for Counters.Counter;
 
     // =============================================================
@@ -99,7 +84,7 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
     Counters.Counter private _tokenIdCounter;
     
     mapping(uint256 => Character) public characters;
-    mapping(bytes32 => uint256) private _vrfRequests;
+    mapping(uint256 => uint256) private _vrfRequests; // VRF requestId => tokenId
     mapping(CharacterClass => BaseStats) public classBaseBonuses;
     mapping(uint256 => uint256) public experienceRequiredForLevel;
     
@@ -108,9 +93,11 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
     uint256 public breedingCooldown = 7 days;
     uint256 public maxGeneration = 10;
     
-    // Chainlink VRF
+    // Chainlink VRF v2.5 - paid from a subscription (vrf.chain.link), not LINK held here
     bytes32 internal keyHash;
-    uint256 internal fee;
+    uint256 internal subscriptionId;
+    uint32 internal callbackGasLimit = 200_000;
+    uint16 internal constant REQUEST_CONFIRMATIONS = 3;
     
     // Game contracts
     address public gameItemContract;
@@ -161,19 +148,18 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
         string memory name,
         string memory symbol,
         address vrfCoordinator,
-        address linkToken,
         bytes32 _keyHash,
-        uint256 _fee
+        uint256 _subscriptionId
     ) 
         ERC721(name, symbol)
-        VRFConsumerBase(vrfCoordinator, linkToken)
+        VRFConsumerBaseV2Plus(vrfCoordinator)
     {
         _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
         _grantRole(GAME_MASTER_ROLE, msg.sender);
         _grantRole(MINTER_ROLE, msg.sender);
         
         keyHash = _keyHash;
-        fee = _fee;
+        subscriptionId = _subscriptionId;
         
         _initializeClassBonuses();
         _initializeExperienceTable();
@@ -191,13 +177,22 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
         CharacterClass class,
         bool soulBound
     ) external onlyRole(MINTER_ROLE) returns (uint256) {
-        require(LINK.balanceOf(address(this)) >= fee, "Not enough LINK");
-        
         uint256 tokenId = _tokenIdCounter.current();
         _tokenIdCounter.increment();
         
         // Request random stats from Chainlink VRF
-        bytes32 requestId = requestRandomness(keyHash, fee);
+        uint256 requestId = s_vrfCoordinator.requestRandomWords(
+            VRFV2PlusClient.RandomWordsRequest({
+                keyHash: keyHash,
+                subId: subscriptionId,
+                requestConfirmations: REQUEST_CONFIRMATIONS,
+                callbackGasLimit: callbackGasLimit,
+                numWords: 1,
+                extraArgs: VRFV2PlusClient._argsToBytes(
+                    VRFV2PlusClient.ExtraArgsV1({nativePayment: false}) // pay in LINK
+                )
+            })
+        );
         _vrfRequests[requestId] = tokenId;
         
         _safeMint(to, tokenId);
@@ -217,7 +212,8 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
     /**
      * @dev Fulfill randomness from Chainlink VRF
      */
-    function fulfillRandomness(bytes32 requestId, uint256 randomness) internal override {
+    function fulfillRandomWords(uint256 requestId, uint256[] calldata randomWords) internal override {
+        uint256 randomness = randomWords[0];
         uint256 tokenId = _vrfRequests[requestId];
         require(_exists(tokenId), "Token does not exist");
         
@@ -459,7 +455,9 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
         
         // Determine child class (random chance based on parents)
         uint256 randomSeed = uint256(keccak256(abi.encodePacked(
-            block.timestamp, block.difficulty, parentAId, parentBId
+            // NOT secure randomness: validators can influence prevrandao (it replaced
+            // block.difficulty after the Merge). Use VRF if breeding outcomes have value.
+            block.timestamp, block.prevrandao, parentAId, parentBId
         )));
         
         if (randomSeed % 100 < 50) {
@@ -672,10 +670,10 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
     }
 
     /**
-     * @dev Emergency withdraw LINK tokens
+     * @dev Update the VRF callback gas limit (raise it if fulfillRandomWords runs out of gas)
      */
-    function withdrawLink() external onlyRole(DEFAULT_ADMIN_ROLE) {
-        LINK.transfer(msg.sender, LINK.balanceOf(address(this)));
+    function setCallbackGasLimit(uint32 _callbackGasLimit) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        callbackGasLimit = _callbackGasLimit;
     }
 
     // =============================================================
@@ -696,8 +694,16 @@ contract GameCharacter is ERC721, AccessControl, ReentrancyGuard, VRFConsumerBas
 /**
  * @title GameItem
  * @dev ERC1155 contract for game items, equipment, and consumables
+ * @notice SKELETON (exercise): `abstract` until you add a constructor
+ *         (ERC1155(uri)).
  */
-contract GameItem is ERC1155, AccessControl {
+abstract contract GameItem is ERC1155, AccessControl {
+    function supportsInterface(
+        bytes4 interfaceId
+    ) public view virtual override(ERC1155, AccessControl) returns (bool) {
+        return super.supportsInterface(interfaceId);
+    }
+
     // Implementation for game items, weapons, armor, etc.
     // This would contain item stats, crafting recipes, etc.
 }
@@ -705,8 +711,16 @@ contract GameItem is ERC1155, AccessControl {
 /**
  * @title VirtualLand
  * @dev ERC721 contract for virtual land ownership
+ * @notice SKELETON (exercise): `abstract` until you add a constructor
+ *         (ERC721(name, symbol)).
  */
-contract VirtualLand is ERC721, AccessControl {
+abstract contract VirtualLand is ERC721, AccessControl {
+    function supportsInterface(
+        bytes4 interfaceId
+    ) public view virtual override(ERC721, AccessControl) returns (bool) {
+        return super.supportsInterface(interfaceId);
+    }
+
     struct LandParcel {
         int256 x;
         int256 y;
@@ -727,29 +741,3 @@ contract VirtualLand is ERC721, AccessControl {
     
     // Implementation for virtual land system
 }
-```
-
-## Gaming Economy Design
-
-### Play-to-Earn Mechanics
-1. **Battle Rewards**: Experience and items from combat
-2. **Quest Completion**: Token rewards for mission completion
-3. **Tournament Prizes**: Rare NFTs for competitive play
-4. **Breeding Income**: Sell offspring for profit
-5. **Land Rental**: Earn from land usage rights
-
-### Item Progression System
-1. **Common Items**: Basic equipment, easy to obtain
-2. **Rare Items**: Enhanced stats, moderate difficulty
-3. **Epic Items**: Significant bonuses, challenging to get
-4. **Legendary Items**: Game-changing effects, extremely rare
-5. **Mythical Items**: Unique one-of-a-kind artifacts
-
-### Guild System Benefits
-1. **Shared Resources**: Pool items and currencies
-2. **Group Quests**: Multiplayer challenges
-3. **Territory Control**: Own and defend land together
-4. **Economic Bonuses**: Reduced fees and enhanced rewards
-5. **Social Features**: Chat, events, and competitions
-
-This gaming NFT ecosystem provides a foundation for complex game mechanics while maintaining true ownership and tradeable assets.

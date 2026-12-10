@@ -353,7 +353,8 @@ contract FractionalNFT is ERC20, ReentrancyGuard {
 ### Character NFTs with Stats
 
 ```solidity
-contract GameCharacter is ERC721, VRFConsumerBase {
+// Chainlink VRF v2.5: funded by a subscription (vrf.chain.link)
+contract GameCharacter is ERC721, VRFConsumerBaseV2Plus {
     struct Character {
         uint256 level;
         uint256 experience;
@@ -366,21 +367,33 @@ contract GameCharacter is ERC721, VRFConsumerBase {
     }
 
     mapping(uint256 => Character) public characters;
-    mapping(bytes32 => uint256) private vrfRequests;
+    mapping(uint256 => uint256) private vrfRequests; // requestId => tokenId
 
     function mintCharacter(address to) external returns (uint256) {
         uint256 tokenId = _tokenIdCounter.current();
         _tokenIdCounter.increment();
 
         // Request random stats from Chainlink VRF
-        bytes32 requestId = requestRandomness(keyHash, fee);
+        uint256 requestId = s_vrfCoordinator.requestRandomWords(
+            VRFV2PlusClient.RandomWordsRequest({
+                keyHash: keyHash,
+                subId: subscriptionId,
+                requestConfirmations: 3,
+                callbackGasLimit: 200_000,
+                numWords: 1,
+                extraArgs: VRFV2PlusClient._argsToBytes(
+                    VRFV2PlusClient.ExtraArgsV1({nativePayment: false})
+                )
+            })
+        );
         vrfRequests[requestId] = tokenId;
 
         _safeMint(to, tokenId);
         return tokenId;
     }
 
-    function fulfillRandomness(bytes32 requestId, uint256 randomness) internal override {
+    function fulfillRandomWords(uint256 requestId, uint256[] calldata randomWords) internal override {
+        uint256 randomness = randomWords[0];
         uint256 tokenId = vrfRequests[requestId];
 
         characters[tokenId] = Character({

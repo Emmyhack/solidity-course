@@ -8,6 +8,7 @@ import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/governance/utils/IVotes.sol";
 import "@openzeppelin/contracts/utils/math/Math.sol";
+import "@openzeppelin/contracts/utils/math/SafeCast.sol"; // OpenZeppelin's version (a local copy would clash with it)
 
 /**
  * @title DeFi Governance Token
@@ -829,25 +830,6 @@ contract GovernanceToken is ERC20, Ownable, ReentrancyGuard {
         if (to != address(0)) {
             _updateVotingPower(to);
         }
-    }
-}
-
-// Safe casting library
-library SafeCast {
-    function toUint224(uint256 value) internal pure returns (uint224) {
-        require(
-            value <= type(uint224).max,
-            "SafeCast: value doesn't fit in 224 bits"
-        );
-        return uint224(value);
-    }
-
-    function toUint32(uint256 value) internal pure returns (uint32) {
-        require(
-            value <= type(uint32).max,
-            "SafeCast: value doesn't fit in 32 bits"
-        );
-        return uint32(value);
     }
 }
 

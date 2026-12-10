@@ -113,8 +113,9 @@ forge test --match-contract Invariant
 2. **Invariant Tests** (`test/Invariant.t.sol`)
 
    ```solidity
-   function invariant_constant_product_increases() public {
-       // System-wide property that must always hold
+   function invariant_k_per_share_never_decreases() public view {
+       // System-wide property that must always hold:
+       // sqrt(reserve0 * reserve1) per LP token never goes down
    }
    ```
 

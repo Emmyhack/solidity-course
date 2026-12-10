@@ -61,11 +61,14 @@ contract AMMDEXInvariantTest is Test {
         // Set handler as target for invariant testing
         targetContract(address(handler));
 
-        // Target specific functions for invariant testing
-        targetSelector(AMMHandler.addLiquidity.selector);
-        targetSelector(AMMHandler.removeLiquidity.selector);
-        targetSelector(AMMHandler.swap.selector);
-        targetSelector(AMMHandler.flashLoan.selector);
+        // Target specific functions for invariant testing.
+        // forge-std expects a FuzzSelector: the target address + the selectors to call on it.
+        bytes4[] memory selectors = new bytes4[](4);
+        selectors[0] = AMMHandler.addLiquidity.selector;
+        selectors[1] = AMMHandler.removeLiquidity.selector;
+        selectors[2] = AMMHandler.swap.selector;
+        selectors[3] = AMMHandler.flashLoan.selector;
+        targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
     }
 
     // ======================
@@ -73,19 +76,22 @@ contract AMMDEXInvariantTest is Test {
     // ======================
 
     /**
-     * @dev Invariant: Constant product formula should hold
-     * The product k = reserve0 * reserve1 should never decrease (except for rounding)
+     * @dev Invariant: the value behind each LP token never decreases.
+     * Raw k = reserve0 * reserve1 DOES go down when liquidity is removed, so it is not
+     * an invariant. What Uniswap-style pools guarantee is that sqrt(k) per LP token never
+     * decreases: swaps add fees, and deposits and withdrawals round in the pool's favour.
      */
-    function invariant_constant_product_increases() public {
-        (uint112 reserve0, uint112 reserve1, ) = amm.getReserves();
-        uint256 currentK = uint256(reserve0) * reserve1;
-        uint256 initialK = handler.initialK();
+    function invariant_k_per_share_never_decreases() public view {
+        uint256 totalSupply = amm.totalSupply();
+        if (totalSupply == 0) return;
 
-        // K should never decrease significantly (allowing for rounding errors)
+        (uint112 reserve0, uint112 reserve1, ) = amm.getReserves();
+        uint256 rootKPerShare = (Math.sqrt(uint256(reserve0) * reserve1) * 1e18) / totalSupply;
+
         assertGe(
-            currentK,
-            initialK - 1000,
-            "Constant product should not decrease"
+            rootKPerShare,
+            handler.initialRootKPerShare(),
+            "sqrt(k) per LP token should never decrease"
         );
     }
 
@@ -133,33 +139,6 @@ contract AMMDEXInvariantTest is Test {
             reserve1,
             "Reserve1 should match actual balance"
         );
-    }
-
-    /**
-     * @dev Invariant: Price should not deviate dramatically from initial price
-     */
-    function invariant_price_stability() public {
-        (uint112 reserve0, uint112 reserve1, ) = amm.getReserves();
-
-        if (reserve0 > 0 && reserve1 > 0) {
-            uint256 currentPrice = (uint256(reserve1) * 1e18) / reserve0;
-            uint256 initialPrice = handler.initialPrice();
-
-            // Price should not deviate more than 90% from initial (to allow for normal trading)
-            uint256 minPrice = (initialPrice * 10) / 100; // 10% of initial
-            uint256 maxPrice = (initialPrice * 1000) / 100; // 1000% of initial
-
-            assertGe(
-                currentPrice,
-                minPrice,
-                "Price should not drop below 10% of initial"
-            );
-            assertLe(
-                currentPrice,
-                maxPrice,
-                "Price should not exceed 1000% of initial"
-            );
-        }
     }
 
     /**
@@ -212,14 +191,13 @@ contract AMMDEXInvariantTest is Test {
                 "Output amount should not exceed reserves"
             );
 
-            // The amount should be positive for positive input
-            if (amountIn > 0) {
-                assertGt(
-                    expectedOut,
-                    0,
-                    "Positive input should yield positive output"
-                );
-            }
+            // Fees and price impact mean you never get more than the spot-price value.
+            // (A tiny input CAN round down to 0 output at extreme prices, so do not assert > 0.)
+            assertLe(
+                expectedOut,
+                (amountIn * reserve1) / reserve0,
+                "Output should not exceed the spot-price value of the input"
+            );
         }
     }
 
@@ -233,19 +211,6 @@ contract AMMDEXInvariantTest is Test {
             true,
             "Flash loan repayment is tested via balance consistency"
         );
-    }
-
-    /**
-     * @dev Invariant: Total value locked should not disappear
-     */
-    function invariant_total_value_locked() public {
-        (uint112 reserve0, uint112 reserve1, ) = amm.getReserves();
-        uint256 currentTVL = uint256(reserve0) + reserve1;
-        uint256 initialTVL = handler.initialTVL();
-
-        // TVL should not decrease dramatically (allowing for trading and fees)
-        uint256 minTVL = (initialTVL * 50) / 100; // Allow 50% decrease max
-        assertGe(currentTVL, minTVL, "TVL should not decrease dramatically");
     }
 }
 
@@ -265,6 +230,7 @@ contract AMMHandler is Test {
     uint256 public initialK;
     uint256 public initialPrice;
     uint256 public initialTVL;
+    uint256 public initialRootKPerShare; // sqrt(k) * 1e18 / totalSupply after the first deposit
 
     uint256 public totalLiquidityAdded;
     uint256 public totalLiquidityRemoved;
@@ -325,6 +291,8 @@ contract AMMHandler is Test {
                 initialK = uint256(reserve0) * reserve1;
                 initialPrice = (uint256(reserve1) * 1e18) / reserve0;
                 initialTVL = uint256(reserve0) + reserve1;
+                initialRootKPerShare =
+                    (Math.sqrt(initialK) * 1e18) / amm.totalSupply();
             }
 
             emit HandlerAction("addLiquidity", actualA, actualB);

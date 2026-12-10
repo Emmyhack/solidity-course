@@ -3,6 +3,7 @@ import "@nomicfoundation/hardhat-toolbox";
 import "@typechain/hardhat";
 import "hardhat-gas-reporter";
 import "solidity-coverage";
+import "hardhat-contract-sizer";
 import "dotenv/config";
 
 const config: HardhatUserConfig = {
@@ -75,7 +76,6 @@ const config: HardhatUserConfig = {
     coinmarketcap: process.env.COINMARKETCAP_API_KEY,
     outputFile: process.env.CI ? "gas-report.txt" : undefined,
     noColors: process.env.CI ? true : false,
-    reportFormat: process.env.CI ? "markdown" : "terminal",
   },
   etherscan: {
     apiKey: {

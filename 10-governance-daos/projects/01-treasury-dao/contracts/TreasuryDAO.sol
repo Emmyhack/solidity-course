@@ -491,7 +491,7 @@ contract TreasuryDAO is
         uint256 _reward,
         address _paymentToken,
         uint256 _deadline
-    ) external returns (uint256) {
+    ) external payable returns (uint256) {
         require(_reward > 0, "Invalid reward");
 
         uint256 bountyId = nextBountyId++;
@@ -509,6 +509,7 @@ contract TreasuryDAO is
         if (_paymentToken == address(0)) {
             require(msg.value == _reward, "Incorrect ETH amount");
         } else {
+            require(msg.value == 0, "ETH not accepted for token bounties");
             IERC20(_paymentToken).safeTransferFrom(
                 msg.sender,
                 address(this),
@@ -646,8 +647,9 @@ contract TreasuryDAO is
         delegation.expiration = expiration;
         delegation.isActive = true;
 
-        // Update actual delegation (simplified - would need complex weight handling)
-        _delegate(msg.sender, delegate);
+        // NOTE: this only records the delegation preference. Voting power itself lives in
+        // the ERC20Votes token, and a governor cannot move it on the holder's behalf:
+        // the holder must call token.delegate(delegatee) on the voting token.
 
         emit DelegationUpdated(msg.sender, delegate, weight);
     }
@@ -984,8 +986,20 @@ contract TreasuryDAO is
         return super.supportsInterface(interfaceId);
     }
 
-    // Function to receive Ether
-    receive() external payable {}
+    // Function to receive Ether. Governor already defines receive() (it only accepts
+    // ETH when the governor is its own executor), so this must be marked override.
+    receive() external payable override {}
+
+    function state(
+        uint256 proposalId
+    )
+        public
+        view
+        override(Governor, GovernorTimelockControl)
+        returns (ProposalState)
+    {
+        return super.state(proposalId);
+    }
 }
 
 /**

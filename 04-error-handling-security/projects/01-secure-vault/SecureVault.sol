@@ -45,7 +45,7 @@ contract SecureVault is ReentrancyGuard, Pausable, AccessControl {
     error TransferFailed(address to, uint256 amount);
     error RateLimitExceeded(address user, uint256 timeRemaining);
     error TimeLockActive(uint256 unlockTime);
-    error VaultLocked(address vault);
+    error VaultIsLocked(uint256 vaultId); // distinct name: an event is also called VaultLocked
     error MaxVaultsReached(uint256 current, uint256 max);
     error VaultNotFound(uint256 vaultId);
     error UnauthorizedVaultAccess(address user, uint256 vaultId);
@@ -292,7 +292,7 @@ contract SecureVault is ReentrancyGuard, Pausable, AccessControl {
         Vault storage vault = vaults[_vaultId];
 
         if (vault.locked) {
-            revert VaultLocked(_vaultId);
+            revert VaultIsLocked(_vaultId);
         }
 
         uint256 oldBalance = vault.balance;
@@ -324,7 +324,7 @@ contract SecureVault is ReentrancyGuard, Pausable, AccessControl {
         Vault storage vault = vaults[_vaultId];
 
         if (vault.locked) {
-            revert VaultLocked(_vaultId);
+            revert VaultIsLocked(_vaultId);
         }
 
         if (vault.balance < _amount) {

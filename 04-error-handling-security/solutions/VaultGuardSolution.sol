@@ -643,7 +643,12 @@ contract VaultGuard is ReentrancyGuard, AccessControl, Pausable {
     /**
      * @dev Get withdrawal request information
      * @param requestId The request ID
-     * @return Basic request information
+     * @return user Address that requested the withdrawal
+     * @return amount Amount requested
+     * @return requestTime When the request was made
+     * @return executed Whether the withdrawal has been executed
+     * @return cancelled Whether the request was cancelled
+     * @return approvals Number of approvals received
      */
     function getWithdrawalRequest(
         uint256 requestId

@@ -45,8 +45,8 @@ This project showcases a production-ready AMM DEX with the following features:
 git clone <repository-url>
 cd 06-foundry-development/projects/01-amm-dex
 
-# Install dependencies
-forge install
+# Install dependencies (lib/ is not committed)
+forge install foundry-rs/forge-std openzeppelin/openzeppelin-contracts@v4.9.6 --no-git
 
 # Compile contracts
 forge build
@@ -106,6 +106,7 @@ This project demonstrates Foundry's advanced testing capabilities:
    - Detailed gas usage analysis
    - Performance benchmarking
    - Optimization target verification
+   - Lives outside `test/`, so run it with: `FOUNDRY_TEST=gas-optimization forge test -vv`
 
 ### Running Specific Tests
 
@@ -272,8 +273,10 @@ function flashLoan(address token, uint256 amount, bytes calldata data) external 
 
 ```solidity
 // Critical system invariants
-function invariant_constant_product_increases() public {
-    // k = reserve0 * reserve1 should never decrease
+function invariant_k_per_share_never_decreases() public view {
+    // sqrt(k) per LP token should never decrease.
+    // (Raw k = reserve0 * reserve1 DOES decrease when liquidity is removed,
+    //  so "k never decreases" is not a valid invariant.)
 }
 
 function invariant_token_balance_consistency() public {

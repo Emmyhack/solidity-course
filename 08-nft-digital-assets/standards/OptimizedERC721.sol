@@ -1,25 +1,14 @@
-# Gas-Optimized ERC-721 Implementation
-
-This contract demonstrates advanced gas optimization techniques for NFT minting and transfers, particularly useful for large collections and batch operations.
-
-## Features
-
-- **Batch Minting**: Mint multiple tokens in a single transaction
-- **Packed Storage**: Efficient storage using struct packing
-- **Owner Enumeration**: Track tokens owned by addresses
-- **Gas-Optimized Transfers**: Minimal gas usage for transfers
-- **ERC721A Integration**: Compatible with popular optimizations
-
-## Contract Overview
-
-```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;
 
-import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
+import "@openzeppelin/contracts/token/ERC721/extensions/IERC721Metadata.sol";
+import "@openzeppelin/contracts/utils/introspection/ERC165.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/utils/Strings.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /**
  * @title OptimizedERC721
@@ -30,8 +19,13 @@ import "@openzeppelin/contracts/utils/Strings.sol";
  * - Batch minting reduces per-token gas cost
  * - Efficient ownership lookup with minimal storage reads
  * - Owner enumeration for dApps without full indexing
+ *
+ * Design note: this is a standalone ERC-721. It implements the IERC721 interfaces
+ * directly instead of inheriting OpenZeppelin's ERC721, because it keeps ownership,
+ * balances and approvals in its own (packed) storage. Inheriting ERC721 as well would
+ * leave two copies of that state, and OpenZeppelin's functions would read the wrong one.
  */
-contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
+contract OptimizedERC721 is ERC165, IERC721, IERC721Metadata, Ownable, ReentrancyGuard {
     using Strings for uint256;
 
     // =============================================================
@@ -67,6 +61,10 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
     // Token ID → Index in owner's token array
     mapping(uint256 => uint256) private _ownedTokensIndex;
 
+    // Collection name and symbol
+    string private _name;
+    string private _symbol;
+
     // Current token ID counter
     uint256 private _currentIndex = 1;
     
@@ -97,7 +95,9 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
         string memory baseURI,
         uint256 _maxSupply,
         uint256 _mintPrice
-    ) ERC721(name, symbol) {
+    ) {
+        _name = name;
+        _symbol = symbol;
         _baseTokenURI = baseURI;
         maxSupply = _maxSupply;
         mintPrice = _mintPrice;
@@ -174,7 +174,31 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
      * @dev Returns the owner of a specific token
      */
     function ownerOf(uint256 tokenId) public view virtual override returns (address) {
-        return _packedTokenData[tokenId].owner;
+        address owner = _packedTokenData[tokenId].owner;
+        require(owner != address(0), "ERC721: invalid token ID");
+        return owner;
+    }
+
+    function balanceOf(address owner) public view virtual override returns (uint256) {
+        require(owner != address(0), "ERC721: address zero is not a valid owner");
+        return _balances[owner];
+    }
+
+    function name() public view virtual override returns (string memory) {
+        return _name;
+    }
+
+    function symbol() public view virtual override returns (string memory) {
+        return _symbol;
+    }
+
+    function supportsInterface(
+        bytes4 interfaceId
+    ) public view virtual override(ERC165, IERC165) returns (bool) {
+        return
+            interfaceId == type(IERC721).interfaceId ||
+            interfaceId == type(IERC721Metadata).interfaceId ||
+            super.supportsInterface(interfaceId);
     }
 
     /**
@@ -199,7 +223,7 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
     /**
      * @dev Returns base URI for token metadata
      */
-    function _baseURI() internal view virtual override returns (string memory) {
+    function _baseURI() internal view virtual returns (string memory) {
         return _baseTokenURI;
     }
 
@@ -266,9 +290,40 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
     //                    TRANSFER OVERRIDES
     // =============================================================
 
-    /**
-     * @dev Override transfer to update enumeration
-     */
+    // =============================================================
+    //                        APPROVALS
+    // =============================================================
+
+    function approve(address to, uint256 tokenId) public virtual override {
+        address owner = ownerOf(tokenId);
+        require(to != owner, "ERC721: approval to current owner");
+        require(
+            _msgSender() == owner || isApprovedForAll(owner, _msgSender()),
+            "ERC721: approve caller is not token owner or approved for all"
+        );
+        _tokenApprovals[tokenId] = to;
+        emit Approval(owner, to, tokenId);
+    }
+
+    function getApproved(uint256 tokenId) public view virtual override returns (address) {
+        require(_exists(tokenId), "ERC721: invalid token ID");
+        return _tokenApprovals[tokenId];
+    }
+
+    function setApprovalForAll(address operator, bool approved) public virtual override {
+        require(operator != _msgSender(), "ERC721: approve to caller");
+        _operatorApprovals[_msgSender()][operator] = approved;
+        emit ApprovalForAll(_msgSender(), operator, approved);
+    }
+
+    function isApprovedForAll(address owner, address operator) public view virtual override returns (bool) {
+        return _operatorApprovals[owner][operator];
+    }
+
+    // =============================================================
+    //                        TRANSFERS
+    // =============================================================
+
     function transferFrom(
         address from,
         address to,
@@ -278,17 +333,26 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
         _transfer(from, to, tokenId);
     }
 
-    /**
-     * @dev Override safe transfer to update enumeration
-     */
+    function safeTransferFrom(
+        address from,
+        address to,
+        uint256 tokenId
+    ) public virtual override {
+        safeTransferFrom(from, to, tokenId, "");
+    }
+
     function safeTransferFrom(
         address from,
         address to,
         uint256 tokenId,
-        bytes memory _data
+        bytes memory data
     ) public virtual override {
         require(_isApprovedOrOwner(_msgSender(), tokenId), "ERC721: transfer caller is not owner nor approved");
-        _safeTransfer(from, to, tokenId, _data);
+        _transfer(from, to, tokenId);
+        require(
+            _checkOnERC721Received(from, to, tokenId, data),
+            "ERC721: transfer to non ERC721Receiver implementer"
+        );
     }
 
     /**
@@ -298,12 +362,12 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
         address from,
         address to,
         uint256 tokenId
-    ) internal virtual override {
-        require(ERC721.ownerOf(tokenId) == from, "ERC721: transfer from incorrect owner");
+    ) internal virtual {
+        require(ownerOf(tokenId) == from, "ERC721: transfer from incorrect owner");
         require(to != address(0), "ERC721: transfer to the zero address");
 
         // Clear approvals from the previous owner
-        _approve(address(0), tokenId);
+        delete _tokenApprovals[tokenId];
 
         // Update balances
         _balances[from] -= 1;
@@ -317,6 +381,29 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
         _addTokenToOwnerEnumeration(to, tokenId);
 
         emit Transfer(from, to, tokenId);
+    }
+
+    /**
+     * @dev Contracts receiving a token via safeTransferFrom must implement IERC721Receiver
+     */
+    function _checkOnERC721Received(
+        address from,
+        address to,
+        uint256 tokenId,
+        bytes memory data
+    ) private returns (bool) {
+        if (to.code.length == 0) return true; // EOAs can always receive
+
+        try IERC721Receiver(to).onERC721Received(_msgSender(), from, tokenId, data) returns (bytes4 retval) {
+            return retval == IERC721Receiver.onERC721Received.selector;
+        } catch (bytes memory reason) {
+            if (reason.length == 0) {
+                revert("ERC721: transfer to non ERC721Receiver implementer");
+            }
+            assembly {
+                revert(add(32, reason), mload(reason))
+            }
+        }
     }
 
     /**
@@ -418,119 +505,9 @@ contract OptimizedERC721 is ERC721, Ownable, ReentrancyGuard {
     /**
      * @dev Check if an address is approved or owner of a token
      */
-    function _isApprovedOrOwner(address spender, uint256 tokenId) internal view virtual override returns (bool) {
+    function _isApprovedOrOwner(address spender, uint256 tokenId) internal view virtual returns (bool) {
         require(_exists(tokenId), "ERC721: operator query for nonexistent token");
-        address owner = ERC721.ownerOf(tokenId);
+        address owner = ownerOf(tokenId);
         return (spender == owner || getApproved(tokenId) == spender || isApprovedForAll(owner, spender));
     }
 }
-```
-
-## Gas Optimization Techniques
-
-### 1. Struct Packing
-- **Owner + Timestamp**: Fits in single storage slot (256 bits)
-- **Reduces SSTORE operations**: From 2 to 1 per token
-- **Storage cost savings**: ~15,000 gas per token mint
-
-### 2. Batch Operations
-- **Single balance update**: Instead of per-token updates
-- **Reduced external calls**: Fewer state changes
-- **Event optimization**: Batch event for tracking
-
-### 3. Enumeration Efficiency
-- **Owned tokens tracking**: Direct array access
-- **Pagination support**: Large collections handling
-- **Index mapping**: O(1) removal operations
-
-## Usage Examples
-
-### Basic Minting
-```javascript
-// Mint single token
-await nft.mint(1, { value: ethers.utils.parseEther("0.1") });
-
-// Mint batch of tokens
-await nft.mint(5, { value: ethers.utils.parseEther("0.5") });
-```
-
-### Owner Functions
-```javascript
-// Free mint for owner
-await nft.ownerMint(userAddress, 10);
-
-// Update settings
-await nft.setMintPrice(ethers.utils.parseEther("0.05"));
-await nft.setBaseURI("https://api.example.com/metadata/");
-```
-
-### Enumeration Queries
-```javascript
-// Get all tokens owned by address
-const tokens = await nft.tokensOfOwner(userAddress);
-
-// Get paginated tokens (for large collections)
-const paginatedTokens = await nft.tokensOfOwnerPaginated(userAddress, 0, 100);
-```
-
-## Deployment Script
-
-```javascript
-const { ethers } = require("hardhat");
-
-async function main() {
-    const OptimizedERC721 = await ethers.getContractFactory("OptimizedERC721");
-    
-    const nft = await OptimizedERC721.deploy(
-        "Optimized NFT Collection",
-        "ONFT",
-        "https://api.mynft.com/metadata/",
-        10000, // max supply
-        ethers.utils.parseEther("0.08") // mint price
-    );
-    
-    await nft.deployed();
-    console.log("OptimizedERC721 deployed to:", nft.address);
-}
-
-main().catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-});
-```
-
-## Gas Comparison
-
-| Operation | Standard ERC721 | Optimized ERC721 | Savings |
-|-----------|----------------|-------------------|---------|
-| Single Mint | ~85,000 gas | ~65,000 gas | 23% |
-| Batch Mint (5) | ~425,000 gas | ~250,000 gas | 41% |
-| Transfer | ~75,000 gas | ~70,000 gas | 7% |
-| Enumeration Query | N/A | ~3,000 gas | New Feature |
-
-## Security Considerations
-
-1. **Reentrancy Protection**: All public functions protected
-2. **Integer Overflow**: Using Solidity 0.8+ built-in checks
-3. **Access Control**: Owner-only administrative functions
-4. **Input Validation**: Comprehensive parameter checking
-5. **Emergency Functions**: Token recovery capabilities
-
-## Testing Strategy
-
-```javascript
-describe("OptimizedERC721", function() {
-    it("Should mint batch efficiently", async function() {
-        const gasUsed = await nft.estimateGas.mint(5, { value: mintPrice.mul(5) });
-        expect(gasUsed).to.be.below(300000); // Gas limit check
-    });
-    
-    it("Should handle enumeration correctly", async function() {
-        await nft.mint(3, { value: mintPrice.mul(3) });
-        const tokens = await nft.tokensOfOwner(owner.address);
-        expect(tokens.length).to.equal(3);
-    });
-});
-```
-
-This implementation provides significant gas savings while maintaining full ERC721 compatibility and adding useful enumeration features for dApp integration.

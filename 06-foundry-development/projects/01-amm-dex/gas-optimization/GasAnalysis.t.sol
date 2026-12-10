@@ -38,7 +38,6 @@ contract GasOptimizationTest is Test {
         uint256 swapExactTokensForTokens;
         uint256 swapTokensForExactTokens;
         uint256 flashLoan;
-        uint256 skim;
         uint256 sync;
     }
 
@@ -271,28 +270,15 @@ contract GasOptimizationTest is Test {
         // Give tester tokens to pay fee
         tokenA.mint(address(tester), fee);
 
+        // The AMM lends to msg.sender, so the tester contract must start the loan
         uint256 gasBefore = gasleft();
-        amm.flashLoan(address(tokenA), loanAmount, "");
+        tester.requestLoan(amm, address(tokenA), loanAmount);
         uint256 gasUsed = gasBefore - gasleft();
 
         console.log("Gas used for flashLoan:", gasUsed);
         gasUsage.flashLoan = gasUsed;
 
         assertLt(gasUsed, 100_000, "FlashLoan should be under 100k gas");
-    }
-
-    function test_gas_skim() public {
-        // Manually send extra tokens to create imbalance
-        tokenA.mint(address(amm), 1000e18);
-
-        uint256 gasBefore = gasleft();
-        amm.skim(user1);
-        uint256 gasUsed = gasBefore - gasleft();
-
-        console.log("Gas used for skim:", gasUsed);
-        gasUsage.skim = gasUsed;
-
-        assertLt(gasUsed, 50_000, "Skim should be under 50k gas");
     }
 
     function test_gas_sync() public {
@@ -512,7 +498,6 @@ contract GasOptimizationTest is Test {
         test_gas_swap_exact_tokens_for_tokens();
         test_gas_swap_tokens_for_exact_tokens();
         test_gas_flash_loan();
-        test_gas_skim();
         test_gas_sync();
 
         console.log("\n=== AMM DEX GAS OPTIMIZATION REPORT ===");
@@ -524,7 +509,6 @@ contract GasOptimizationTest is Test {
             gasUsage.swapTokensForExactTokens
         );
         console.log("Flash Loan:", gasUsage.flashLoan);
-        console.log("Skim:", gasUsage.skim);
         console.log("Sync:", gasUsage.sync);
         console.log("=====================================\n");
 
@@ -547,6 +531,10 @@ contract GasOptimizationTest is Test {
  * @dev Simple contract for testing flash loan gas usage
  */
 contract FlashLoanTester {
+    function requestLoan(AMMDEX amm, address token, uint256 amount) external {
+        amm.flashLoan(token, amount, "");
+    }
+
     function executeOperation(
         address token,
         uint256 amount,

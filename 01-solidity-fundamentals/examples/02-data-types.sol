@@ -36,7 +36,7 @@ contract DataTypesDemo {
     // Bytes (fixed-size)
     bytes1 public singleByte = 0x42;
     bytes32 public hash =
-        0x123456789abcdef123456789abcdef123456789abcdef123456789abcdef;
+        0x123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0; // exactly 64 hex digits = 32 bytes
 
     // ======================
     // REFERENCE TYPES
