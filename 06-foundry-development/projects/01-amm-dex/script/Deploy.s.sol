@@ -93,20 +93,10 @@ contract DeployAMMDEX is Script {
 
         console.log("Starting AMM DEX Deployment on chain:", block.chainid);
         console.log("Deploying with configuration:");
-        console.log(
-            "   Token A:",
-            config.tokenAName,
-            "(",
-            config.tokenASymbol,
-            ")"
-        );
-        console.log(
-            "   Token B:",
-            config.tokenBName,
-            "(",
-            config.tokenBSymbol,
-            ")"
-        );
+        // console.log accepts at most 4 arguments, so build the line first
+        console.log(string.concat("   Token A: ", config.tokenAName, " (", config.tokenASymbol, ")"));
+        // console.log accepts at most 4 arguments, so build the line first
+        console.log(string.concat("   Token B: ", config.tokenBName, " (", config.tokenBSymbol, ")"));
 
         uint256 deployerPrivateKey = vm.envUint("PRIVATE_KEY");
         address deployer = vm.addr(deployerPrivateKey);
@@ -123,7 +113,7 @@ contract DeployAMMDEX is Script {
         if (block.chainid == 1) {
             // Use existing tokens on mainnet
             tokenA = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2; // WETH
-            tokenB = 0xA0b86a33E6417c7C4a7D95FF4A9D925EF8FC9eec; // USDC
+            tokenB = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48; // USDC
             console.log("Using existing mainnet tokens");
         } else {
             // Deploy mock tokens for testnets/local

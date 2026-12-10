@@ -1,5 +1,11 @@
 import { ethers } from "hardhat";
-import { Contract, ContractTransactionResponse } from "ethers";
+import { ContractTransactionResponse } from "ethers";
+
+// A deployed mock token, or just the address of a real token on mainnet
+type TokenLike = {
+  getAddress(): Promise<string>;
+  mint?: (to: string, amount: bigint) => Promise<unknown>;
+};
 
 async function main() {
   console.log(" Starting deployment of DeFi Lending Protocol...\n");
@@ -13,7 +19,7 @@ async function main() {
   const network = await ethers.provider.getNetwork();
   const isMainnet = network.chainId === 1n;
   
-  let dai: Contract, usdc: Contract, weth: Contract;
+  let dai: TokenLike, usdc: TokenLike, weth: TokenLike;
   
   if (!isMainnet) {
     console.log("  Deploying mock tokens for testing...");
@@ -22,43 +28,46 @@ async function main() {
     
     // Deploy DAI mock
     console.log("   Deploying Mock DAI...");
-    dai = await MockERC20Factory.deploy(
+    const mockDai = await MockERC20Factory.deploy(
       "Dai Stablecoin",
       "DAI",
       18,
       ethers.parseEther("1000000") // 1M DAI
     );
-    await dai.waitForDeployment();
+    await mockDai.waitForDeployment();
+    dai = mockDai;
     console.log("    Mock DAI deployed to:", await dai.getAddress());
     
     // Deploy USDC mock
     console.log("   Deploying Mock USDC...");
-    usdc = await MockERC20Factory.deploy(
+    const mockUsdc = await MockERC20Factory.deploy(
       "USD Coin",
       "USDC",
       6,
       ethers.parseUnits("1000000", 6) // 1M USDC
     );
-    await usdc.waitForDeployment();
+    await mockUsdc.waitForDeployment();
+    usdc = mockUsdc;
     console.log("    Mock USDC deployed to:", await usdc.getAddress());
     
     // Deploy WETH mock
     console.log("   Deploying Mock WETH...");
-    weth = await MockERC20Factory.deploy(
+    const mockWeth = await MockERC20Factory.deploy(
       "Wrapped Ether",
       "WETH",
       18,
       ethers.parseEther("10000") // 10K WETH
     );
-    await weth.waitForDeployment();
+    await mockWeth.waitForDeployment();
+    weth = mockWeth;
     console.log("    Mock WETH deployed to:", await weth.getAddress());
     console.log();
   } else {
     // Use real token addresses on mainnet
     console.log(" Using real token addresses on mainnet...");
-    dai = { getAddress: () => "0x6B175474E89094C44Da98b954EedeAC495271d0F" }; // Real DAI
-    usdc = { getAddress: () => "0xA0b86a33E6411bF7c8B48a0e8df8C3b73A1E87E6" }; // Real USDC
-    weth = { getAddress: () => "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }; // Real WETH
+    dai = { getAddress: async () => "0x6B175474E89094C44Da98b954EedeAC495271d0F" }; // Real DAI
+    usdc = { getAddress: async () => "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" }; // Real USDC
+    weth = { getAddress: async () => "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" }; // Real WETH
     console.log("   Using DAI at:", await dai.getAddress());
     console.log("   Using USDC at:", await usdc.getAddress());
     console.log("   Using WETH at:", await weth.getAddress());

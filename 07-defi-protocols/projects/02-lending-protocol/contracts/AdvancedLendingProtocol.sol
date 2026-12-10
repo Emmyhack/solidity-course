@@ -90,7 +90,7 @@ contract AdvancedLendingProtocol is ReentrancyGuard, Pausable, AccessControl {
         uint256 index; // Interest index when last updated
     }
 
-    struct LiquidationCall {
+    struct LiquidationParams { // named differently from the LiquidationCall event
         address user;
         address collateralAsset;
         address debtAsset;

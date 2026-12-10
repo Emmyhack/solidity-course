@@ -332,7 +332,19 @@ contract AdvancedDAOGovernance is
         uint8 support,
         string calldata reason
     ) external returns (uint256) {
-        uint256 votes = castVoteWithReason(proposalId, support, reason);
+        return _castVoteWithReward(proposalId, support, reason);
+    }
+
+    /**
+     * @dev Shared logic for single and batch votes. An external function cannot be
+     * called internally, so batchVote() uses this internal helper instead.
+     */
+    function _castVoteWithReward(
+        uint256 proposalId,
+        uint8 support,
+        string memory reason
+    ) internal returns (uint256) {
+        uint256 votes = _castVote(proposalId, _msgSender(), support, reason);
 
         // Update voting statistics
         VotingStats storage stats = votingStats[msg.sender];
@@ -351,24 +363,24 @@ contract AdvancedDAOGovernance is
     /**
      * @dev Batch vote on multiple proposals
      * @param proposalIds Array of proposal IDs
-     * @param supports Array of vote supports
+     * @param supportValues Array of vote types, one per proposal (`supports` is a reserved word in Solidity)
      * @param reasons Array of voting reasons
      */
     function batchVote(
         uint256[] memory proposalIds,
-        uint8[] memory supports,
+        uint8[] memory supportValues,
         string[] memory reasons
     ) external {
         require(
-            proposalIds.length == supports.length &&
-                supports.length == reasons.length,
+            proposalIds.length == supportValues.length &&
+                supportValues.length == reasons.length,
             "Array length mismatch"
         );
 
         for (uint256 i = 0; i < proposalIds.length; i++) {
-            castVoteWithReasonAndReward(
+            _castVoteWithReward(
                 proposalIds[i],
-                supports[i],
+                supportValues[i],
                 reasons[i]
             );
         }
@@ -597,7 +609,10 @@ contract AdvancedDAOGovernance is
     /**
      * @dev Get user voting statistics
      * @param user User address
-     * @return Voting statistics
+     * @return totalProposals Proposals created by the user
+     * @return successfulProposals Proposals by the user that were executed
+     * @return totalVotes Votes cast by the user
+     * @return lastParticipation Timestamp of the user's last vote
      */
     function getUserVotingStats(
         address user
@@ -623,7 +638,10 @@ contract AdvancedDAOGovernance is
     /**
      * @dev Get voting parameters for proposal type
      * @param proposalType Proposal type
-     * @return Voting parameters
+     * @return quorum Quorum required for this proposal type
+     * @return threshold Approval threshold for this proposal type
+     * @return delay Voting delay for this proposal type
+     * @return period Voting period for this proposal type
      */
     function getVotingParameters(
         ProposalType proposalType
@@ -759,6 +777,17 @@ contract AdvancedDAOGovernance is
         returns (uint256)
     {
         return super.proposalThreshold();
+    }
+
+    function state(
+        uint256 proposalId
+    )
+        public
+        view
+        override(Governor, GovernorTimelockControl)
+        returns (ProposalState)
+    {
+        return super.state(proposalId);
     }
 
     function _execute(

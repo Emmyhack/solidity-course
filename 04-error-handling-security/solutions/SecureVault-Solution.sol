@@ -139,7 +139,7 @@ contract SecureVaultSolution is ReentrancyGuard, Pausable, AccessControl {
     error InsufficientBalance();
     error BelowMinimumDeposit();
     error ExceedsMaximumDeposit();
-    error UserBlacklisted();
+    error AccountBlacklisted(); // distinct name: an event is also called UserBlacklisted
     error ExceedsWithdrawalLimit();
     error WithdrawalTooSoon();
     error ExceedsDailyLimit();
@@ -155,7 +155,7 @@ contract SecureVaultSolution is ReentrancyGuard, Pausable, AccessControl {
     // ======================
 
     modifier notBlacklisted(address _user) {
-        if (accounts[_user].isBlacklisted) revert UserBlacklisted();
+        if (accounts[_user].isBlacklisted) revert AccountBlacklisted();
         _;
     }
 

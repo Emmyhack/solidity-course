@@ -183,8 +183,14 @@ contract AMMDEXTest is Test {
         uint256 balanceABefore = tokenA.balanceOf(alice);
         uint256 balanceBBefore = tokenB.balanceOf(alice);
 
-        vm.expectEmit(true, false, false, true);
-        emit Burn(alice, liquidityToRemove / 2, liquidityToRemove / 2, alice); // Approximate amounts
+        // Expected amounts: your share of the LP supply times each reserve
+        (uint112 reserve0, uint112 reserve1, ) = amm.getReserves();
+        uint256 totalSupply = amm.totalSupply();
+        uint256 expected0 = (liquidityToRemove * reserve0) / totalSupply;
+        uint256 expected1 = (liquidityToRemove * reserve1) / totalSupply;
+
+        vm.expectEmit(true, true, false, true);
+        emit Burn(alice, expected0, expected1, alice);
 
         (uint256 amountA, uint256 amountB) = amm.removeLiquidity(
             liquidityToRemove,
@@ -287,9 +293,9 @@ contract AMMDEXTest is Test {
         tokenA.mint(address(receiver), fee);
 
         vm.expectEmit(true, true, false, true);
-        emit FlashLoan(address(receiver), address(tokenA), loanAmount, fee);
+        emit AMMDEX.FlashLoan(address(receiver), address(tokenA), loanAmount, fee);
 
-        amm.flashLoan(address(tokenA), loanAmount, "");
+        receiver.requestLoan(amm, address(tokenA), loanAmount);
 
         // Verify fee was collected
         assertGt(tokenA.balanceOf(address(amm)), INITIAL_LIQUIDITY_A);
@@ -302,7 +308,7 @@ contract AMMDEXTest is Test {
         uint256 loanAmount = 10_000e18;
 
         vm.expectRevert(AMMDEX.FlashLoanNotRepaid.selector);
-        amm.flashLoan(address(tokenA), loanAmount, "");
+        receiver.requestLoan(amm, address(tokenA), loanAmount);
     }
 
     // ======================
@@ -313,7 +319,7 @@ contract AMMDEXTest is Test {
         uint256 newFee = 50; // 0.5%
 
         vm.expectEmit(false, false, false, true);
-        emit SwapFeeUpdated(amm.swapFee(), newFee);
+        emit AMMDEX.SwapFeeUpdated(amm.swapFee(), newFee);
 
         amm.setSwapFee(newFee);
         assertEq(amm.swapFee(), newFee);
@@ -426,7 +432,7 @@ contract AMMDEXTest is Test {
 
         uint256 balanceBefore = tokenA.balanceOf(address(amm));
 
-        amm.flashLoan(address(tokenA), loanAmount, "");
+        receiver.requestLoan(amm, address(tokenA), loanAmount);
 
         uint256 balanceAfter = tokenA.balanceOf(address(amm));
         assertEq(balanceAfter, balanceBefore + fee);
@@ -467,22 +473,30 @@ contract AMMDEXTest is Test {
     }
 
     function test_no_arbitrage_opportunity() public {
-        // Test that price impact is consistent in both directions
+        // Swapping A -> B and straight back must leave you with LESS A:
+        // each swap pays the fee and moves the price against you.
         uint256 amountIn = 1000e18;
 
-        uint256 amountOut1 = amm.getAmountOut(
-            amountIn,
-            address(tokenA),
-            address(tokenB)
-        );
-        uint256 amountIn2 = amm.getAmountIn(
-            amountOut1,
-            address(tokenB),
-            address(tokenA)
-        );
+        vm.startPrank(trader);
+        tokenA.approve(address(amm), type(uint256).max);
+        tokenB.approve(address(amm), type(uint256).max);
 
-        // Due to fees, it should cost more to swap back
-        assertGt(amountIn2, amountIn);
+        uint256 aBefore = tokenA.balanceOf(trader);
+        uint256 bBefore = tokenB.balanceOf(trader);
+
+        address[] memory path = new address[](2);
+        path[0] = address(tokenA);
+        path[1] = address(tokenB);
+        amm.swapExactTokensForTokens(amountIn, 0, path, trader, block.timestamp + 1);
+
+        uint256 bReceived = tokenB.balanceOf(trader) - bBefore;
+
+        path[0] = address(tokenB);
+        path[1] = address(tokenA);
+        amm.swapExactTokensForTokens(bReceived, 0, path, trader, block.timestamp + 1);
+        vm.stopPrank();
+
+        assertLt(tokenA.balanceOf(trader), aBefore, "round trip must lose value");
     }
 
     // ======================
@@ -541,9 +555,10 @@ contract AMMDEXTest is Test {
     function test_insufficient_liquidity_error() public {
         vm.startPrank(trader);
 
-        // Try to swap more than available liquidity
-        (uint112 reserve1, , ) = amm.getReserves();
-        uint256 impossibleAmount = uint256(reserve1) + 1;
+        // Ask for more tokenB OUT than the pool holds. (Any amount IN is always accepted
+        // by a constant-product pool; it just gets a worse price.)
+        (, uint112 reserve1, ) = amm.getReserves();
+        uint256 impossibleAmountOut = uint256(reserve1) + 1;
 
         tokenA.approve(address(amm), type(uint256).max);
 
@@ -552,9 +567,9 @@ contract AMMDEXTest is Test {
         path[1] = address(tokenB);
 
         vm.expectRevert("INSUFFICIENT_LIQUIDITY");
-        amm.swapExactTokensForTokens(
-            impossibleAmount,
-            0,
+        amm.swapTokensForExactTokens(
+            impossibleAmountOut,
+            type(uint256).max,
             path,
             trader,
             block.timestamp + 1
@@ -601,6 +616,12 @@ contract FlashLoanReceiver {
 
     function setShouldRepay(bool _shouldRepay) external {
         shouldRepay = _shouldRepay;
+    }
+
+    /// @dev The AMM lends to msg.sender and calls back executeOperation on it,
+    ///      so the receiver contract itself must start the loan.
+    function requestLoan(AMMDEX amm, address token, uint256 amount) external {
+        amm.flashLoan(token, amount, "");
     }
 
     function executeOperation(

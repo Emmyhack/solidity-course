@@ -742,10 +742,10 @@ contract ConvictionVotingSystem is ReentrancyGuard, Pausable, Ownable {
 
     function _getTotalSupported(address _user) internal view returns (uint256) {
         uint256 total = 0;
-        uint256[] memory supports = userSupports[_user];
+        uint256[] memory supportedProposals = userSupports[_user];
 
-        for (uint256 i = 0; i < supports.length; i++) {
-            uint256 proposalId = supports[i];
+        for (uint256 i = 0; i < supportedProposals.length; i++) {
+            uint256 proposalId = supportedProposals[i];
             Support storage support = proposals[proposalId].supporters[_user];
 
             if (support.isActive) {
@@ -760,12 +760,12 @@ contract ConvictionVotingSystem is ReentrancyGuard, Pausable, Ownable {
         address _user,
         uint256 _proposalId
     ) internal {
-        uint256[] storage supports = userSupports[_user];
+        uint256[] storage supportedProposals = userSupports[_user];
 
-        for (uint256 i = 0; i < supports.length; i++) {
-            if (supports[i] == _proposalId) {
-                supports[i] = supports[supports.length - 1];
-                supports.pop();
+        for (uint256 i = 0; i < supportedProposals.length; i++) {
+            if (supportedProposals[i] == _proposalId) {
+                supportedProposals[i] = supportedProposals[supportedProposals.length - 1];
+                supportedProposals.pop();
                 break;
             }
         }

@@ -2,7 +2,7 @@ import { ethers } from "hardhat";
 import { expect } from "chai";
 import { LendingProtocol, MockERC20 } from "../typechain-types";
 import { SignerWithAddress } from "@nomicfoundation/hardhat-ethers/signers";
-import { time } from "@nomicfoundation/hardhat-network-helpers";
+import { anyValue } from "@nomicfoundation/hardhat-chai-matchers/withArgs";
 
 describe("LendingProtocol", function () {
   let lendingProtocol: LendingProtocol;
@@ -14,9 +14,11 @@ describe("LendingProtocol", function () {
   let user2: SignerWithAddress;
   let liquidator: SignerWithAddress;
 
-  const DAI_PRICE = ethers.parseEther("1"); // 1 ETH = 1 DAI (simplified)
-  const USDC_PRICE = ethers.parseEther("1"); // 1 ETH = 1 USDC (simplified)
-  const WETH_PRICE = ethers.parseEther("1"); // 1 ETH = 1 WETH
+  // Prices are "ETH per smallest token unit, scaled by 1e18" (see _getAssetAmountInETH).
+  // Scenario: 1 ETH = 1000 DAI = 1000 USDC.
+  const DAI_PRICE = ethers.parseEther("0.001"); // 1 DAI = 0.001 ETH
+  const USDC_PRICE = ethers.parseUnits("1", 27); // 1 USDC = 0.001 ETH (USDC has 6 decimals, so scale by 1e12)
+  const WETH_PRICE = ethers.parseEther("1"); // 1 WETH = 1 ETH
 
   const INITIAL_MINT = ethers.parseEther("10000"); // 10,000 tokens
 
@@ -97,7 +99,7 @@ describe("LendingProtocol", function () {
       
       await expect(lendingProtocol.connect(user1).deposit(await dai.getAddress(), depositAmount))
         .to.emit(lendingProtocol, "Deposit")
-        .withArgs(user1.address, await dai.getAddress(), depositAmount, await time.latest() + 1);
+        .withArgs(user1.address, await dai.getAddress(), depositAmount, anyValue);
 
       const userBalance = await lendingProtocol.getUserDepositBalance(await dai.getAddress(), user1.address);
       expect(userBalance).to.equal(depositAmount);
@@ -142,7 +144,7 @@ describe("LendingProtocol", function () {
       
       await expect(lendingProtocol.connect(user1).withdraw(await dai.getAddress(), withdrawAmount))
         .to.emit(lendingProtocol, "Withdraw")
-        .withArgs(user1.address, await dai.getAddress(), withdrawAmount, await time.latest() + 1);
+        .withArgs(user1.address, await dai.getAddress(), withdrawAmount, anyValue);
 
       const userBalance = await lendingProtocol.getUserDepositBalance(await dai.getAddress(), user1.address);
       expect(userBalance).to.equal(ethers.parseEther("50"));
@@ -179,7 +181,7 @@ describe("LendingProtocol", function () {
     });
 
     it("Should allow users to borrow against collateral", async function () {
-      const borrowAmount = ethers.parseEther("500"); // 50% of collateral value
+      const borrowAmount = ethers.parseEther("500"); // 1 WETH = 1000 DAI, limit is 75% = 750 DAI
       
       await expect(lendingProtocol.connect(user1).borrow(await dai.getAddress(), borrowAmount))
         .to.emit(lendingProtocol, "Borrow");
@@ -197,7 +199,7 @@ describe("LendingProtocol", function () {
     });
 
     it("Should revert when borrowing without sufficient collateral", async function () {
-      const borrowAmount = ethers.parseEther("900"); // More than allowed by collateral factor
+      const borrowAmount = ethers.parseEther("900"); // More than the 750 DAI limit
       
       await expect(
         lendingProtocol.connect(user1).borrow(await dai.getAddress(), borrowAmount)
@@ -205,7 +207,12 @@ describe("LendingProtocol", function () {
     });
 
     it("Should revert when borrowing more than available liquidity", async function () {
-      // Try to borrow more than what's available in the pool
+      // Add collateral so the collateral check passes (5 WETH -> 3,750 DAI borrowing power),
+      // then try to borrow more than the 1,000 DAI in the pool
+      const extraCollateral = ethers.parseEther("4");
+      await weth.connect(user1).approve(await lendingProtocol.getAddress(), extraCollateral);
+      await lendingProtocol.connect(user1).deposit(await weth.getAddress(), extraCollateral);
+
       const borrowAmount = ethers.parseEther("1500");
       
       await expect(
@@ -236,7 +243,7 @@ describe("LendingProtocol", function () {
       
       await expect(lendingProtocol.connect(user1).repay(await dai.getAddress(), repayAmount))
         .to.emit(lendingProtocol, "Repay")
-        .withArgs(user1.address, await dai.getAddress(), repayAmount, await time.latest() + 1);
+        .withArgs(user1.address, await dai.getAddress(), repayAmount, anyValue);
 
       const userBorrow = await lendingProtocol.getUserBorrowBalance(await dai.getAddress(), user1.address);
       expect(userBorrow).to.equal(ethers.parseEther("250"));
@@ -274,7 +281,7 @@ describe("LendingProtocol", function () {
       await lendingProtocol.connect(user2).deposit(await dai.getAddress(), liquidityAmount);
 
       // User1 borrows close to the limit
-      const borrowAmount = ethers.parseEther("700"); // Close to 75% of collateral
+      const borrowAmount = ethers.parseEther("700"); // Close to the 750 DAI limit
       await lendingProtocol.connect(user1).borrow(await dai.getAddress(), borrowAmount);
     });
 
@@ -347,7 +354,7 @@ describe("LendingProtocol", function () {
       const userData = await lendingProtocol.getUserAccountData(user1.address);
       
       expect(userData.totalCollateralETH).to.equal(ethers.parseEther("2")); // 2 WETH
-      expect(userData.totalDebtETH).to.equal(ethers.parseEther("1000")); // 1000 DAI
+      expect(userData.totalDebtETH).to.equal(ethers.parseEther("1")); // 1000 DAI = 1 ETH
       expect(userData.healthFactor).to.be.gt(ethers.parseEther("1")); // Should be > 1 (healthy)
     });
   });

@@ -465,11 +465,11 @@ contract LendingProtocol is ReentrancyGuard, Pausable, Ownable {
 
         assetData.borrowIndex = assetData
             .borrowIndex
-            .mul(1e18.add(borrowIndexIncrement))
+            .mul(1e18 + borrowIndexIncrement)
             .div(1e18);
         assetData.liquidityIndex = assetData
             .liquidityIndex
-            .mul(1e18.add(liquidityIndexIncrement))
+            .mul(1e18 + liquidityIndexIncrement)
             .div(1e18);
 
         assetData.currentBorrowRate = borrowRate;
@@ -594,10 +594,12 @@ contract LendingProtocol is ReentrancyGuard, Pausable, Ownable {
             ? 0
             : weightedLtv.div(totalCollateralETH);
 
-        uint256 availableBorrowsETH = totalCollateralETH
-            .mul(avgLtv)
-            .div(BASIS_POINTS)
-            .sub(totalDebtETH);
+        // Clamp at zero: once a position is over its borrow limit (e.g. after a price drop),
+        // a plain subtraction would revert and make the position impossible to liquidate.
+        uint256 borrowLimitETH = totalCollateralETH.mul(avgLtv).div(BASIS_POINTS);
+        uint256 availableBorrowsETH = borrowLimitETH > totalDebtETH
+            ? borrowLimitETH - totalDebtETH
+            : 0;
         uint256 healthFactor = totalDebtETH == 0
             ? type(uint256).max
             : totalCollateralETH

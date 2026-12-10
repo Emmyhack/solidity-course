@@ -129,8 +129,9 @@ function testFuzz_swap(uint256 amountIn) public {
 ### Invariant Testing
 
 ```solidity
-function invariant_constant_product_increases() public {
-    // Verify k = reserve0 * reserve1 never decreases
+function invariant_k_per_share_never_decreases() public view {
+    // Verify sqrt(reserve0 * reserve1) / totalSupply never decreases.
+    // Raw k is not an invariant: removing liquidity lowers it.
 }
 ```
 

@@ -295,6 +295,18 @@ contract QuadraticVotingSystem is ReentrancyGuard, Pausable, Ownable {
         uint256[] calldata _options,
         uint256[] calldata _credits
     ) external whenNotPaused nonReentrant {
+        _voteQuadratic(_proposalId, _options, _credits);
+    }
+
+    /**
+     * @dev Shared voting logic. voteQuadraticAllocated() cannot call the external
+     * voteQuadratic() (and would hit the nonReentrant lock), so both use this.
+     */
+    function _voteQuadratic(
+        uint256 _proposalId,
+        uint256[] memory _options,
+        uint256[] memory _credits
+    ) internal {
         require(_options.length == _credits.length, "Arrays length mismatch");
 
         Proposal storage proposal = proposals[_proposalId];
@@ -391,17 +403,27 @@ contract QuadraticVotingSystem is ReentrancyGuard, Pausable, Ownable {
         }
         require(totalWeight == 10000, "Weights must sum to 10000");
 
-        // Calculate credits per option
-        uint256[] memory options = new uint256[](_optionWeights.length);
-        uint256[] memory credits = new uint256[](_optionWeights.length);
-
+        // Calculate credits per option, skipping options that get 0 credits
+        // (the voting logic rejects zero-credit entries)
+        uint256 count = 0;
         for (uint256 i = 0; i < _optionWeights.length; i++) {
-            options[i] = i;
-            credits[i] = (_totalCredits * _optionWeights[i]) / 10000;
+            if ((_totalCredits * _optionWeights[i]) / 10000 > 0) count++;
+        }
+
+        uint256[] memory options = new uint256[](count);
+        uint256[] memory credits = new uint256[](count);
+        uint256 j = 0;
+        for (uint256 i = 0; i < _optionWeights.length; i++) {
+            uint256 optionCredits = (_totalCredits * _optionWeights[i]) / 10000;
+            if (optionCredits > 0) {
+                options[j] = i;
+                credits[j] = optionCredits;
+                j++;
+            }
         }
 
         // Cast the vote
-        voteQuadratic(_proposalId, options, credits);
+        _voteQuadratic(_proposalId, options, credits);
     }
 
     // ======================

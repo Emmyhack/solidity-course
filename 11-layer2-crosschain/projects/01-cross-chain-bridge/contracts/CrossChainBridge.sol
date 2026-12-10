@@ -9,7 +9,6 @@ import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/security/Pausable.sol";
 import "@openzeppelin/contracts/access/AccessControl.sol";
 import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 /**
  * @title Cross-Chain Bridge
@@ -28,8 +27,7 @@ import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
  */
 contract CrossChainBridge is ReentrancyGuard, Pausable, AccessControl {
     using SafeERC20 for IERC20;
-    using ECDSA for bytes32;
-    using MessageHashUtils for bytes32;
+    using ECDSA for bytes32; // OZ 4.x: ECDSA also provides toEthSignedMessageHash (moved to MessageHashUtils in 5.x)
 
     // ======================
     // ROLES & CONSTANTS
@@ -450,7 +448,7 @@ contract CrossChainBridge is ReentrancyGuard, Pausable, AccessControl {
     function validateTransaction(
         bytes32 _txHash,
         bytes calldata _signature
-    ) external onlyRole(VALIDATOR_ROLE) {
+    ) public onlyRole(VALIDATOR_ROLE) {
         BridgeTransaction storage transaction = bridgeTransactions[_txHash];
         require(transaction.txHash != bytes32(0), "Transaction not found");
         require(

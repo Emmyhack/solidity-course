@@ -84,6 +84,7 @@ contract AMMDEX is ERC20, ReentrancyGuard, Ownable {
     event SwapFeeUpdated(uint256 oldFee, uint256 newFee);
     event ProtocolFeeUpdated(uint256 oldFee, uint256 newFee);
     event FlashLoanToggled(bool enabled);
+    event FlashLoanFeeUpdated(uint256 oldFee, uint256 newFee);
 
     // ======================
     // ERRORS
@@ -307,6 +308,14 @@ contract AMMDEX is ERC20, ReentrancyGuard, Ownable {
         uint256 balanceAfter = borrowToken.balanceOf(address(this));
         if (balanceAfter < balanceBefore + fee) revert FlashLoanNotRepaid();
 
+        // Sync reserves so the fee is added to the pool (it goes to liquidity providers)
+        _update(
+            token0.balanceOf(address(this)),
+            token1.balanceOf(address(this)),
+            reserve0,
+            reserve1
+        );
+
         emit FlashLoan(msg.sender, token, amount, fee);
     }
 
@@ -401,7 +410,9 @@ contract AMMDEX is ERC20, ReentrancyGuard, Ownable {
 
         if (_totalSupply == 0) {
             liquidity = Math.sqrt(amount0 * amount1) - MINIMUM_LIQUIDITY;
-            _mint(address(0), MINIMUM_LIQUIDITY); // permanently lock the first MINIMUM_LIQUIDITY tokens
+            // Permanently lock the first MINIMUM_LIQUIDITY tokens. Uniswap V2 mints them to
+            // address(0), but OpenZeppelin's ERC20 forbids that, so use the 0xdead burn address.
+            _mint(address(0xdead), MINIMUM_LIQUIDITY);
         } else {
             liquidity = Math.min(
                 (amount0 * _totalSupply) / _reserve0,
@@ -464,16 +475,21 @@ contract AMMDEX is ERC20, ReentrancyGuard, Ownable {
             "OVERFLOW"
         );
         uint32 blockTimestamp = uint32(block.timestamp % 2 ** 32);
-        uint32 timeElapsed = blockTimestamp - blockTimestampLast;
 
-        if (timeElapsed > 0 && _reserve0 != 0 && _reserve1 != 0) {
-            // * never overflows, and + overflow is desired
-            price0CumulativeLast +=
-                uint256(_uqdiv(UQ112x112.encode(_reserve1), _reserve0)) *
-                timeElapsed;
-            price1CumulativeLast +=
-                uint256(_uqdiv(UQ112x112.encode(_reserve0), _reserve1)) *
-                timeElapsed;
+        // The TWAP accumulators are designed to wrap around (as in Uniswap V2).
+        // Solidity 0.8 reverts on overflow by default, so this block must be unchecked.
+        unchecked {
+            uint32 timeElapsed = blockTimestamp - blockTimestampLast;
+
+            if (timeElapsed > 0 && _reserve0 != 0 && _reserve1 != 0) {
+                // * never overflows, and + overflow is desired
+                price0CumulativeLast +=
+                    uint256(_uqdiv(UQ112x112.encode(_reserve1), _reserve0)) *
+                    timeElapsed;
+                price1CumulativeLast +=
+                    uint256(_uqdiv(UQ112x112.encode(_reserve0), _reserve1)) *
+                    timeElapsed;
+            }
         }
 
         reserve0 = uint112(balance0);
@@ -586,6 +602,8 @@ contract AMMDEX is ERC20, ReentrancyGuard, Ownable {
             : (reserve1, reserve0);
 
         require(reserveIn > 0 && reserveOut > 0, "INSUFFICIENT_LIQUIDITY");
+        // The pool can never pay out its entire reserve (and reserveOut - amountOut would underflow)
+        require(amountOut < reserveOut, "INSUFFICIENT_LIQUIDITY");
 
         uint256 numerator = reserveIn * amountOut * FEE_DENOMINATOR;
         uint256 denominator = (reserveOut - amountOut) *
@@ -628,6 +646,16 @@ contract AMMDEX is ERC20, ReentrancyGuard, Ownable {
         uint256 oldFee = protocolFee;
         protocolFee = _protocolFee;
         emit ProtocolFeeUpdated(oldFee, _protocolFee);
+    }
+
+    /**
+     * @dev Set flash loan fee (only owner). Same MAX_FEE cap as the swap fee.
+     */
+    function setFlashLoanFee(uint256 _flashloanFee) external onlyOwner {
+        if (_flashloanFee > MAX_FEE) revert InvalidFee();
+        uint256 oldFee = flashloanFee;
+        flashloanFee = _flashloanFee;
+        emit FlashLoanFeeUpdated(oldFee, _flashloanFee);
     }
 
     /**
